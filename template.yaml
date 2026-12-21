@@ -1,0 +1,220 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Infraestrutura automatizada (IaC) para site estatico seguro na AWS:
+  bucket S3 privado + CloudFront com Origin Access Control (OAC) e HTTPS.
+  Lab DIO - Automatizando com AWS CloudFormation.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label:
+          default: Projeto
+        Parameters:
+          - ProjectName
+          - Environment
+      - Label:
+          default: Distribuicao (CloudFront)
+        Parameters:
+          - PriceClass
+    ParameterLabels:
+      ProjectName:
+        default: Nome do projeto (usado no nome do bucket e nas tags)
+      Environment:
+        default: Ambiente (dev ou prod)
+      PriceClass:
+        default: Classe de preco do CloudFront
+
+Parameters:
+  ProjectName:
+    Type: String
+    Default: nuvora-ia
+    MinLength: 3
+    MaxLength: 30
+    AllowedPattern: "^[a-z0-9][a-z0-9-]*[a-z0-9]$"
+    ConstraintDescription: Use apenas letras minusculas, numeros e hifens.
+    Description: Nome do projeto. Entra no nome do bucket e nas tags dos recursos.
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - dev
+      - prod
+    Description: Ambiente da stack. Ajusta versionamento e retencao de versoes antigas.
+
+  PriceClass:
+    Type: String
+    Default: PriceClass_100
+    AllowedValues:
+      - PriceClass_100
+      - PriceClass_200
+      - PriceClass_All
+    Description: >
+      Cobertura geografica do CloudFront. PriceClass_100 (America do Norte e
+      Europa) e a opcao mais barata para estudo; avalie o custo antes de ampliar.
+
+Mappings:
+  # Padronizacao por ambiente: o mesmo template serve para dev e prod,
+  # mudando apenas os valores deste mapa.
+  EnvironmentConfig:
+    dev:
+      VersioningStatus: Suspended
+      NoncurrentVersionDays: 30
+    prod:
+      VersioningStatus: Enabled
+      NoncurrentVersionDays: 90
+
+Resources:
+  # ---------------------------------------------------------------------------
+  # Bucket S3 PRIVADO: guarda os arquivos do site, mas ninguem acessa direto.
+  # Quem entrega o conteudo e o CloudFront, via OAC (ver BucketPolicy abaixo).
+  # ---------------------------------------------------------------------------
+  SiteBucket:
+    Type: AWS::S3::Bucket
+    # Retain: apagar a stack NAO apaga o bucket nem os arquivos.
+    # Seguranca contra exclusao acidental; a limpeza e manual e consciente.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      # Nome globalmente unico sem precisar inventar um a cada implantacao.
+      BucketName:
+        Fn::Sub: "${ProjectName}-${Environment}-${AWS::AccountId}-${AWS::Region}"
+      # Bloqueia qualquer acesso publico ao bucket, em todas as frentes.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+            BucketKeyEnabled: true
+      VersioningConfiguration:
+        Status:
+          Fn::FindInMap: [EnvironmentConfig, !Ref Environment, VersioningStatus]
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpirarVersoesAntigas
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays:
+                Fn::FindInMap: [EnvironmentConfig, !Ref Environment, NoncurrentVersionDays]
+          - Id: AbortarUploadsIncompletos
+            Status: Enabled
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # Origin Access Control: e a "chave" com que o CloudFront se identifica
+  # para o S3. Substitui o antigo Origin Access Identity (OAI).
+  OriginAccessControl:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name:
+          Fn::Sub: "${ProjectName}-${Environment}-oac"
+        Description: Acesso do CloudFront ao bucket privado do site
+        OriginAccessControlOriginType: s3
+        SigningBehavior: always
+        SigningProtocol: sigv4
+
+  # ---------------------------------------------------------------------------
+  # CloudFront: a porta de entrada publica do site (HTTPS + cache global).
+  # ---------------------------------------------------------------------------
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment:
+          Fn::Sub: "Site ${ProjectName} (${Environment}) - Lab DIO CloudFormation"
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        IPV6Enabled: true
+        PriceClass: !Ref PriceClass
+        Origins:
+          - Id: SiteBucketOrigin
+            DomainName: !GetAtt SiteBucket.RegionalDomainName
+            OriginAccessControlId: !Ref OriginAccessControl
+            S3OriginConfig:
+              OriginAccessIdentity: ""
+        DefaultCacheBehavior:
+          TargetOriginId: SiteBucketOrigin
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          CachedMethods:
+            - GET
+            - HEAD
+            - OPTIONS
+          Compress: true
+          # CachePolicy gerenciada pela AWS: CachingOptimized
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6
+        # Bucket privado responde 403 para objeto inexistente; tratamos
+        # 403 e 404 devolvendo a pagina inicial (comportamento de site/SPA).
+        CustomErrorResponses:
+          - ErrorCode: 403
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+          - ErrorCode: 404
+            ResponseCode: 200
+            ResponsePagePath: /index.html
+            ErrorCachingMinTTL: 0
+      Tags:
+        - Key: Project
+          Value: !Ref ProjectName
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: ManagedBy
+          Value: CloudFormation
+
+  # Politica do bucket: SOMENTE esta distribuicao CloudFront pode ler
+  # os objetos (condicao AWS:SourceArn). Nem o link direto do S3 funciona.
+  SiteBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SiteBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: PermitirSomenteEsteCloudFront
+            Effect: Allow
+            Principal:
+              Service: cloudfront.amazonaws.com
+            Action: s3:GetObject
+            Resource:
+              Fn::Sub: "${SiteBucket.Arn}/*"
+            Condition:
+              StringEquals:
+                AWS:SourceArn:
+                  Fn::Sub: "arn:aws:cloudfront::${AWS::AccountId}:distribution/${Distribution}"
+
+Outputs:
+  BucketName:
+    Description: Nome do bucket S3 (privado) onde ficam os arquivos do site
+    Value: !Ref SiteBucket
+    Export:
+      Name:
+        Fn::Sub: "${AWS::StackName}-BucketName"
+
+  DistributionId:
+    Description: ID da distribuicao CloudFront (usado para invalidar o cache)
+    Value: !Ref Distribution
+
+  SiteURL:
+    Description: Endereco publico do site (HTTPS, via CloudFront)
+    Value:
+      Fn::Sub: "https://${Distribution.DomainName}"
+    Export:
+      Name:
+        Fn::Sub: "${AWS::StackName}-SiteURL"

@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" font-family="Segoe UI, Arial, sans-serif">
+  <rect width="960" height="420" fill="#17122A"/>
+  <text x="480" y="48" text-anchor="middle" font-size="26" font-weight="700" fill="#F4EFFA">Infraestrutura automatizada com AWS CloudFormation</text>
+  <text x="480" y="78" text-anchor="middle" font-size="15" fill="#C9BCE0">Site estatico seguro: S3 privado + CloudFront (OAC) + HTTPS</text>
+
+  <rect x="40" y="150" width="190" height="120" rx="16" fill="#241C40" stroke="#B88BCB" stroke-width="2"/>
+  <text x="135" y="198" text-anchor="middle" font-size="19" font-weight="700" fill="#F4EFFA">Visitante</text>
+  <text x="135" y="226" text-anchor="middle" font-size="14" fill="#C9BCE0">navegador</text>
+
+  <rect x="330" y="150" width="260" height="120" rx="16" fill="#241C40" stroke="#D9A65B" stroke-width="2"/>
+  <text x="460" y="192" text-anchor="middle" font-size="19" font-weight="700" fill="#F4EFFA">Amazon CloudFront</text>
+  <text x="460" y="218" text-anchor="middle" font-size="14" fill="#C9BCE0">HTTPS + cache global</text>
+  <text x="460" y="240" text-anchor="middle" font-size="14" fill="#C9BCE0">Origin Access Control (OAC)</text>
+
+  <rect x="690" y="150" width="230" height="120" rx="16" fill="#241C40" stroke="#C97878" stroke-width="2"/>
+  <text x="805" y="192" text-anchor="middle" font-size="19" font-weight="700" fill="#F4EFFA">Amazon S3</text>
+  <text x="805" y="218" text-anchor="middle" font-size="14" fill="#C9BCE0">bucket privado</text>
+  <text x="805" y="240" text-anchor="middle" font-size="14" fill="#C9BCE0">sem acesso publico direto</text>
+
+  <line x1="230" y1="210" x2="322" y2="210" stroke="#B88BCB" stroke-width="3" marker-end="url(#seta)"/>
+  <text x="276" y="196" text-anchor="middle" font-size="13" fill="#C9BCE0">HTTPS</text>
+  <line x1="590" y1="210" x2="682" y2="210" stroke="#D9A65B" stroke-width="3" marker-end="url(#seta)"/>
+  <text x="636" y="196" text-anchor="middle" font-size="13" fill="#C9BCE0">assinado (SigV4)</text>
+
+  <rect x="330" y="318" width="300" height="64" rx="14" fill="none" stroke="#4A3A75" stroke-dasharray="6 5"/>
+  <text x="480" y="346" text-anchor="middle" font-size="15" font-weight="700" fill="#D9A65B">AWS CloudFormation (template.yaml)</text>
+  <text x="480" y="368" text-anchor="middle" font-size="13" fill="#C9BCE0">cria, atualiza e remove tudo como uma stack</text>
+
+  <defs>
+    <marker id="seta" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto">
+      <path d="M0,0 L8,3 L0,6 Z" fill="#C9BCE0"/>
+    </marker>
+  </defs>
+</svg>
